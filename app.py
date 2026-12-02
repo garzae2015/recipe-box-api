@@ -8,8 +8,15 @@ That is the point: you will add both, lesson by lesson, in Units 2 and 3.
 import sqlite3
 
 from flask import Flask, g, jsonify, request
+from werkzeug.security import generate_password_hash, check_password_hash
 
 DATABASE = "recipes.db"
+
+def hash_password(plaintext_password):
+    return generate_password_hash(plaintext_password)
+
+def verify_password(stored_hash, candidate_password):
+    return check_password_hash(stored_hash, candidate_password)
 
 app = Flask(__name__)
 
