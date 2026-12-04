@@ -172,6 +172,34 @@ def delete_recipe(recipe_id):
         return jsonify({"error": "recipe not found"}), 404
     return "", 204
 
+@app.post("/login")
+def login():
+    data = request.get_json(silent=True) or {}
+    username = data.get("username")
+    password = data.get("password")
+
+    # basic shape check
+    if not username or not password:
+        return jsonify({"error": "Invalid credentials"}), 401
+
+    db = get_db()
+    user = db.execute(
+        "SELECT id, username, password_hash FROM users WHERE username = ?",
+        (username,),
+    ).fetchone()
+
+    if user is None:
+        # don't reveal whether username or password was wrong
+        return jsonify({"error": "Invalid credentials"}), 401
+
+    if not verify_password(user["password_hash"], password):
+        return jsonify({"error": "Invalid credentials"}), 401
+
+    # success: return safe identity only
+    return jsonify({
+        "id": user["id"],
+        "username": user["username"],
+    }), 200
 
 if __name__ == "__main__":
     app.run(debug=True)
