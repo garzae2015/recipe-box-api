@@ -9,8 +9,14 @@ import sqlite3
 
 from flask import Flask, g, jsonify, request
 from werkzeug.security import generate_password_hash, check_password_hash
+import os 
+from dotenv import load_dotenv
+import jwt
+from datetime import datetime, timedelta
 
 DATABASE = "recipes.db"
+load_dotenv()
+JWT_SECRET = os.getenv("JWT_SECRET")
 
 def hash_password(plaintext_password):
     return generate_password_hash(plaintext_password)
@@ -19,6 +25,13 @@ def verify_password(stored_hash, candidate_password):
     return check_password_hash(stored_hash, candidate_password)
 
 app = Flask(__name__)
+
+@app.get("/debug-jwt-secret")
+def debug_jwt_secret():
+    if JWT_SECRET:
+        return jsonify({"has_secret": True})
+    else:
+        return jsonify({"has_secret": False}), 500
 
 
 def get_db():
@@ -65,7 +78,6 @@ def get_recipe(recipe_id):
     if row is None:
         return jsonify({"error": "recipe not found"}), 404
     return jsonify(recipe_to_dict(row))
-
 
 @app.post("/recipes")
 def create_recipe():
@@ -195,10 +207,15 @@ def login():
     if not verify_password(user["password_hash"], password):
         return jsonify({"error": "Invalid credentials"}), 401
 
+    payload = {
+        "sub": str(user["id"]),
+        "exp": datetime.utcnow() + timedelta(hours=1),  # token expires in 1 hour
+    }
+    
+    token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
     # success: return safe identity only
     return jsonify({
-        "id": user["id"],
-        "username": user["username"],
+        "token": token,
     }), 200
 
 if __name__ == "__main__":
