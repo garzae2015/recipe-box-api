@@ -214,8 +214,10 @@ def delete_recipe(recipe_id):
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+    except jwt.exceptions.ExpiredSignatureError:
+        return jsonify({"error": "Token expired, please log in again"}), 401
     except jwt.exceptions.InvalidTokenError:
-        return jsonify({"error": "Invalid token"}), 401
+       return jsonify({"error": "Invalid token"}), 401
 
     user_id = payload.get("sub")
     print("delete_recipe user_id from token:", user_id)
@@ -252,7 +254,7 @@ def login():
 
     payload = {
         "sub": str(user["id"]),
-        "exp": datetime.utcnow() + timedelta(hours=1),  # token expires in 1 hour
+        "exp": datetime.utcnow() + timedelta(seconds=10),  # token expires in 1 hour
     }
     
     token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
@@ -263,3 +265,4 @@ def login():
 
 if __name__ == "__main__":
     app.run(debug=True)
+ 
