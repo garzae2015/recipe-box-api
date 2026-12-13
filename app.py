@@ -101,13 +101,14 @@ def create_recipe():
     db = get_db()
     try:
         cur = db.execute(
-            "INSERT INTO recipes (title, ingredients, instructions, is_public)"
-            " VALUES (?, ?, ?, ?)",
+            "INSERT INTO recipes (title, ingredients, instructions, is_public, owner_id)"
+            " VALUES (?, ?, ?, ?, ?)",
             (
                 data["title"],
                 data["ingredients"],
                 data.get("instructions", ""),
                 1 if data.get("is_public", True) else 0,
+                user_id,
             ),
         )
         db.commit()
@@ -151,6 +152,15 @@ def update_recipe(recipe_id):
         return jsonify({"error": "nothing to update"}), 400
     values.append(recipe_id)
     db = get_db()
+    
+    existing = db.execute(
+        "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    if existing is None:
+        return jsonify({"error": "recipe not found"}), 404
+    
+    if str(existing["owner_id"]) != str(user_id):
+        return jsonify({"error": "forbidden: you do not own this recipe"}), 403
     try:
         cur = db.execute(
             f"UPDATE recipes SET {', '.join(fields)} WHERE id = ?", values
@@ -158,8 +168,7 @@ def update_recipe(recipe_id):
         db.commit()
     except sqlite3.IntegrityError:
         return jsonify({"error": "a recipe with that title already exists"}), 409
-    if cur.rowcount == 0:
-        return jsonify({"error": "recipe not found"}), 404
+    
     row = db.execute(
         "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
@@ -223,10 +232,18 @@ def delete_recipe(recipe_id):
     print("delete_recipe user_id from token:", user_id)
 
     db = get_db()
+    
+    existing = db.execute(
+        "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    if existing is None:
+        return jsonify({"error": "recipe not found"}), 404
+    
+    if str(existing["owner_id"]) != str(user_id):
+        return jsonify({"error": "forbidden: you do not own this recipe"}), 403
+    
     cur = db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
     db.commit()
-    if cur.rowcount == 0:
-        return jsonify({"error": "recipe not found"}), 404
     return "", 204
 
 @app.post("/login")
@@ -254,7 +271,7 @@ def login():
 
     payload = {
         "sub": str(user["id"]),
-        "exp": datetime.utcnow() + timedelta(seconds=10),  # token expires in 1 hour
+        "exp": datetime.utcnow() + timedelta(hours=1),  # token expires in 1 hour
     }
     
     token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
