@@ -130,11 +130,15 @@ def update_recipe(recipe_id):
 
     try:
         payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        print("decoded payload in update_recipe:", payload)
     except jwt.exceptions.InvalidTokenError:
         return jsonify({"error": "Invalid token"}), 401
 
     user_id = payload.get("sub")
     print("update_recipe user_id from token:", user_id)
+    
+    role = payload.get("role")
+    print("update_recipe role from token:", role)
 
     data = request.get_json(silent=True)
 
@@ -159,8 +163,11 @@ def update_recipe(recipe_id):
     if existing is None:
         return jsonify({"error": "recipe not found"}), 404
     
-    if str(existing["owner_id"]) != str(user_id):
+    owner_id = str(existing["owner_id"])
+    
+    if owner_id != str(user_id) and role != "admin":
         return jsonify({"error": "forbidden: you do not own this recipe"}), 403
+    
     try:
         cur = db.execute(
             f"UPDATE recipes SET {', '.join(fields)} WHERE id = ?", values
@@ -252,18 +259,16 @@ def login():
     username = data.get("username")
     password = data.get("password")
 
-    # basic shape check
     if not username or not password:
         return jsonify({"error": "Invalid credentials"}), 401
 
     db = get_db()
     user = db.execute(
-        "SELECT id, username, password_hash FROM users WHERE username = ?",
+        "SELECT id, username, password_hash, role FROM users WHERE username = ?",
         (username,),
     ).fetchone()
 
     if user is None:
-        # don't reveal whether username or password was wrong
         return jsonify({"error": "Invalid credentials"}), 401
 
     if not verify_password(user["password_hash"], password):
@@ -271,14 +276,12 @@ def login():
 
     payload = {
         "sub": str(user["id"]),
-        "exp": datetime.utcnow() + timedelta(hours=1),  # token expires in 1 hour
+        "role": user["role"],  # now this exists
+        "exp": datetime.utcnow() + timedelta(hours=1),
     }
-    
+
     token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
-    # success: return safe identity only
-    return jsonify({
-        "token": token,
-    }), 200
+    return jsonify({"token": token}), 200
 
 if __name__ == "__main__":
     app.run(debug=True)
