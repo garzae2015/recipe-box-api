@@ -233,22 +233,26 @@ def delete_recipe(recipe_id):
     except jwt.exceptions.ExpiredSignatureError:
         return jsonify({"error": "Token expired, please log in again"}), 401
     except jwt.exceptions.InvalidTokenError:
-       return jsonify({"error": "Invalid token"}), 401
+        return jsonify({"error": "Invalid token"}), 401
 
     user_id = payload.get("sub")
+    role = payload.get("role")
     print("delete_recipe user_id from token:", user_id)
+    print("delete_recipe role from token:", role)
 
     db = get_db()
-    
+
     existing = db.execute(
         "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
     if existing is None:
         return jsonify({"error": "recipe not found"}), 404
-    
-    if str(existing["owner_id"]) != str(user_id):
+
+    owner_id = str(existing["owner_id"])
+
+    if owner_id != str(user_id) and role != "admin":
         return jsonify({"error": "forbidden: you do not own this recipe"}), 403
-    
+
     cur = db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
     db.commit()
     return "", 204
