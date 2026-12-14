@@ -26,6 +26,39 @@ def verify_password(stored_hash, candidate_password):
 
 app = Flask(__name__)
 
+from functools import wraps
+
+def token_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer "):
+            return jsonify({"error": "Missing or invalid token"}), 401
+
+        token = auth_header.split(" ", 1)[1]
+
+        try:
+            payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+        except jwt.exceptions.ExpiredSignatureError:
+            return jsonify({"error": "Token expired, please log in again"}), 401
+        except jwt.exceptions.InvalidTokenError:
+            return jsonify({"error": "Invalid token"}), 401
+
+        g.user_id = payload.get("sub")
+        g.role = payload.get("role")
+
+        return f(*args, **kwargs)
+    return decorated
+
+def ensure_owner_or_admin(owner_id):
+    user_id = g.user_id
+    role = g.role
+
+    if str(owner_id) != str(user_id) and role != "admin":
+        return jsonify({"error": "forbidden: you do not own this recipe"}), 403
+
+    return None
+
 @app.get("/debug-jwt-secret")
 def debug_jwt_secret():
     if JWT_SECRET:
@@ -119,63 +152,51 @@ def create_recipe():
     ).fetchone()
     return jsonify(recipe_to_dict(row)), 201
 
-
 @app.patch("/recipes/<int:recipe_id>")
+@token_required
 def update_recipe(recipe_id):
-    auth_header = request.headers.get("Authorization", "")
-    if not auth_header.startswith("Bearer "):
-        return jsonify({"error": "Missing or invalid token"}), 401
-
-    token = auth_header.split(" ", 1)[1]
-
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-        print("decoded payload in update_recipe:", payload)
-    except jwt.exceptions.InvalidTokenError:
-        return jsonify({"error": "Invalid token"}), 401
-
-    user_id = payload.get("sub")
-    print("update_recipe user_id from token:", user_id)
-    
-    role = payload.get("role")
-    print("update_recipe role from token:", role)
+    user_id = g.user_id
+    role = g.role
 
     data = request.get_json(silent=True)
-
     if not data:
         return jsonify({"error": "a JSON body is required"}), 400
+
     fields, values = [], []
     for column in ("title", "ingredients", "instructions"):
         if column in data:
             fields.append(f"{column} = ?")
             values.append(data[column])
+
     if "is_public" in data:
         fields.append("is_public = ?")
         values.append(1 if data["is_public"] else 0)
+
     if not fields:
         return jsonify({"error": "nothing to update"}), 400
-    values.append(recipe_id)
+
     db = get_db()
-    
     existing = db.execute(
         "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
+
     if existing is None:
         return jsonify({"error": "recipe not found"}), 404
-    
-    owner_id = str(existing["owner_id"])
-    
-    if owner_id != str(user_id) and role != "admin":
-        return jsonify({"error": "forbidden: you do not own this recipe"}), 403
-    
+
+    owner_id = existing["owner_id"]
+    forbidden = ensure_owner_or_admin(owner_id)
+    if forbidden:
+        return forbidden
+
+    values.append(recipe_id)
     try:
-        cur = db.execute(
+        db.execute(
             f"UPDATE recipes SET {', '.join(fields)} WHERE id = ?", values
         )
         db.commit()
     except sqlite3.IntegrityError:
         return jsonify({"error": "a recipe with that title already exists"}), 409
-    
+
     row = db.execute(
         "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
@@ -219,41 +240,24 @@ def register():
         201,
     )
 
-
 @app.delete("/recipes/<int:recipe_id>")
+@token_required
 def delete_recipe(recipe_id):
-    auth_header = request.headers.get("Authorization", "")
-    if not auth_header.startswith("Bearer "):
-        return jsonify({"error": "Missing or invalid token"}), 401
-
-    token = auth_header.split(" ", 1)[1]
-
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
-    except jwt.exceptions.ExpiredSignatureError:
-        return jsonify({"error": "Token expired, please log in again"}), 401
-    except jwt.exceptions.InvalidTokenError:
-        return jsonify({"error": "Invalid token"}), 401
-
-    user_id = payload.get("sub")
-    role = payload.get("role")
-    print("delete_recipe user_id from token:", user_id)
-    print("delete_recipe role from token:", role)
 
     db = get_db()
-
     existing = db.execute(
         "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
+
     if existing is None:
         return jsonify({"error": "recipe not found"}), 404
 
-    owner_id = str(existing["owner_id"])
+    owner_id = existing["owner_id"]
+    forbidden = ensure_owner_or_admin(owner_id)
+    if forbidden:
+        return forbidden
 
-    if owner_id != str(user_id) and role != "admin":
-        return jsonify({"error": "forbidden: you do not own this recipe"}), 403
-
-    cur = db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
+    db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
     db.commit()
     return "", 204
 
