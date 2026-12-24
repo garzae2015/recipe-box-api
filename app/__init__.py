@@ -1,11 +1,5 @@
-"""Recipe Box API — BE104 course skeleton.
-
-A working Flask + SQLite CRUD API for recipes. It stores data perfectly —
-and it trusts everyone. There is no authentication and no authorization yet.
-That is the point: you will add both, lesson by lesson, in Units 2 and 3.
-"""
-
 import sqlite3
+import token
 
 from flask import Flask, g, jsonify, request
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -278,7 +272,7 @@ def login():
 
     if user is None:
         return jsonify({"error": "Invalid credentials"}), 401
-
+    
     if not verify_password(user["password_hash"], password):
         return jsonify({"error": "Invalid credentials"}), 401
 
@@ -290,7 +284,3 @@ def login():
 
     token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
     return jsonify({"token": token}), 200
-
-if __name__ == "__main__":
-    app.run(debug=True)
- 
