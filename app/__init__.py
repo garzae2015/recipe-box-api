@@ -5,12 +5,29 @@ from functools import wraps
 
 import jwt
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, request
+from flask import Flask, current_app, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
-DATABASE = "recipes.db"
 load_dotenv()
 JWT_SECRET = os.getenv("JWT_SECRET")
+
+
+class Config:
+    DEBUG = False
+    DATABASE = "recipes.db"
+    JWT_SECRET = JWT_SECRET  # temporary, we’ll refine later
+
+
+class DevelopmentConfig(Config):
+    DEBUG = True
+
+
+class TestingConfig(Config):
+    DEBUG = False
+
+
+class ProductionConfig(Config):
+    DEBUG = False
 
 
 def hash_password(plaintext_password):
@@ -19,8 +36,6 @@ def hash_password(plaintext_password):
 
 def verify_password(stored_hash, candidate_password):
     return check_password_hash(stored_hash, candidate_password)
-
-
 
 
 def token_required(f):
@@ -33,7 +48,9 @@ def token_required(f):
         token = auth_header.split(" ", 1)[1]
 
         try:
-            payload = jwt.decode(token, JWT_SECRET, algorithms=["HS256"])
+            payload = jwt.decode(
+                token, current_app.config["JWT_SECRET"], algorithms=["HS256"]
+            )
         except jwt.exceptions.ExpiredSignatureError:
             return jsonify({"error": "Token expired, please log in again"}), 401
         except jwt.exceptions.InvalidTokenError:
@@ -55,7 +72,8 @@ def ensure_owner_or_admin(owner_id):
 
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DATABASE)
+        db_path = current_app.config.get("DATABASE")
+        g.db = sqlite3.connect(db_path)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
@@ -70,8 +88,18 @@ def recipe_to_dict(row):
         "is_public": bool(row["is_public"]),
     }
 
+
+config_classes = {
+    "development": DevelopmentConfig,
+    "testing": TestingConfig,
+    "production": ProductionConfig,
+}
+
+
 def create_app(config_name: str):
     app = Flask(__name__)
+    config_class = config_classes.get(config_name, Config)
+    app.config.from_object(config_class)
 
     @app.teardown_appcontext
     def close_db(exception):
@@ -83,12 +111,10 @@ def create_app(config_name: str):
     def hello():
         return jsonify({"message": "Recipe Box API", "recipes": "/recipes"})
 
-
     @app.get("/recipes")
     def list_recipes():
         rows = get_db().execute("SELECT * FROM recipes ORDER BY id").fetchall()
         return jsonify([recipe_to_dict(r) for r in rows])
-
 
     @app.get("/recipes/<int:recipe_id>")
     def get_recipe(recipe_id):
@@ -98,7 +124,6 @@ def create_app(config_name: str):
         if row is None:
             return jsonify({"error": "recipe not found"}), 404
         return jsonify(recipe_to_dict(row))
-
 
     @app.post("/recipes")
     @token_required
@@ -126,7 +151,6 @@ def create_app(config_name: str):
             "SELECT * FROM recipes WHERE id = ?", (cur.lastrowid,)
         ).fetchone()
         return jsonify(recipe_to_dict(row)), 201
-
 
     @app.patch("/recipes/<int:recipe_id>")
     @token_required
@@ -174,7 +198,6 @@ def create_app(config_name: str):
         ).fetchone()
         return jsonify(recipe_to_dict(row))
 
-
     @app.post("/register")
     def register():
         data = request.get_json(silent=True)
@@ -213,7 +236,6 @@ def create_app(config_name: str):
             201,
         )
 
-
     @app.delete("/recipes/<int:recipe_id>")
     @token_required
     def delete_recipe(recipe_id):
@@ -232,7 +254,6 @@ def create_app(config_name: str):
         db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
         db.commit()
         return "", 204
-
 
     @app.post("/login")
     def login():
@@ -261,7 +282,9 @@ def create_app(config_name: str):
             "exp": datetime.now(timezone.utc) + timedelta(hours=1),
         }
 
-        token = jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+        token = jwt.encode(
+            payload, current_app.config["JWT_SECRET"], algorithm="HS256"
+        )
         return jsonify({"token": token}), 200
 
     return app
