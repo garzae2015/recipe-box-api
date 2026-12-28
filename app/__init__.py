@@ -28,6 +28,7 @@ class DevelopmentConfig(Config):
 
 class TestingConfig(Config):
     DEBUG = False
+    DATABASE = "recipes_test.db"
 
 
 class ProductionConfig(Config):
