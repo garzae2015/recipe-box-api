@@ -1,15 +1,37 @@
-import sqlite3
-
 from flask import Blueprint, g, jsonify, request
 
 from app import ensure_owner_or_admin, get_db, recipe_to_dict, token_required
+from app.db import fetch_all_recipes
+from app.services.recipe_service import (
+    RecipeConflict,
+    create_recipe_for_user,
+    delete_recipe_by_id,
+    update_recipe_fields,
+)
 
 recipes_bp = Blueprint("recipes", __name__)
 
 
+def validate_recipe_data(data):
+    if (
+        not isinstance(data, dict)
+        or not data.get("title")
+        or not data.get("ingredients")
+    ):
+        return None
+
+    return {
+        "title": data["title"],
+        "ingredients": data["ingredients"],
+        "instructions": data.get("instructions", ""),
+        "is_public": bool(data.get("is_public", True)),
+    }
+
+
 @recipes_bp.get("/")
 def list_recipes():
-    rows = get_db().execute("SELECT * FROM recipes ORDER BY id").fetchall()
+    db = get_db()
+    rows = fetch_all_recipes(db)
     return jsonify([recipe_to_dict(row) for row in rows])
 
 
@@ -27,32 +49,18 @@ def get_recipe(recipe_id):
 @token_required
 def create_recipe():
     data = request.get_json(silent=True)
-    if not data or not data.get("title") or not data.get("ingredients"):
+    recipe_data = validate_recipe_data(data)
+    if recipe_data is None:
         return jsonify({"error": "title and ingredients are required"}), 400
 
     db = get_db()
     try:
-        cur = db.execute(
-            "INSERT INTO recipes "
-            "(title, ingredients, instructions, is_public, owner_id) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (
-                data["title"],
-                data["ingredients"],
-                data.get("instructions", ""),
-                1 if data.get("is_public", True) else 0,
-                g.user_id,
-            ),
-        )
-        db.commit()
-    except sqlite3.IntegrityError:
+        row = create_recipe_for_user(db, g.user_id, recipe_data)
+    except RecipeConflict:
         return jsonify(
             {"error": "a recipe with that title already exists"}
         ), 409
 
-    row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?", (cur.lastrowid,)
-    ).fetchone()
     return jsonify(recipe_to_dict(row)), 201
 
 
@@ -68,9 +76,11 @@ def update_recipe(recipe_id):
         if column in data:
             fields.append(f"{column} = ?")
             values.append(data[column])
+
     if "is_public" in data:
         fields.append("is_public = ?")
         values.append(1 if data["is_public"] else 0)
+
     if not fields:
         return jsonify({"error": "nothing to update"}), 400
 
@@ -78,6 +88,7 @@ def update_recipe(recipe_id):
     existing = db.execute(
         "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
+
     if existing is None:
         return jsonify({"error": "recipe not found"}), 404
 
@@ -85,20 +96,14 @@ def update_recipe(recipe_id):
     if forbidden:
         return forbidden
 
-    values.append(recipe_id)
+    fields_sql = ", ".join(fields)
     try:
-        db.execute(
-            f"UPDATE recipes SET {', '.join(fields)} WHERE id = ?", values
-        )
-        db.commit()
-    except sqlite3.IntegrityError:
+        row = update_recipe_fields(db, recipe_id, fields_sql, values)
+    except RecipeConflict:
         return jsonify(
             {"error": "a recipe with that title already exists"}
         ), 409
 
-    row = db.execute(
-        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
-    ).fetchone()
     return jsonify(recipe_to_dict(row))
 
 
@@ -109,6 +114,7 @@ def delete_recipe(recipe_id):
     existing = db.execute(
         "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
+
     if existing is None:
         return jsonify({"error": "recipe not found"}), 404
 
@@ -116,6 +122,5 @@ def delete_recipe(recipe_id):
     if forbidden:
         return forbidden
 
-    db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
-    db.commit()
+    delete_recipe_by_id(db, recipe_id)
     return "", 204

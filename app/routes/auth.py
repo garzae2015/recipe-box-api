@@ -38,6 +38,7 @@ def register():
         "SELECT id, username, email FROM users WHERE id = ?",
         (cur.lastrowid,),
     ).fetchone()
+
     return (
         jsonify({
             "id": user["id"],
@@ -53,6 +54,7 @@ def login():
     data = request.get_json(silent=True) or {}
     username = data.get("username")
     password = data.get("password")
+
     if not username or not password:
         return jsonify({"error": "Invalid credentials"}), 401
 
@@ -62,6 +64,7 @@ def login():
         "WHERE username = ?",
         (username,),
     ).fetchone()
+
     if user is None or not verify_password(user["password_hash"], password):
         return jsonify({"error": "Invalid credentials"}), 401
 

@@ -7,6 +7,8 @@ from dotenv import load_dotenv
 from flask import Flask, current_app, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from app.db import init_db
+
 load_dotenv()
 
 JWT_SECRET = os.getenv("JWT_SECRET")
@@ -55,7 +57,6 @@ def token_required(f):
             return jsonify({"error": "Missing or invalid token"}), 401
 
         token = auth_header.split(" ", 1)[1]
-
         try:
             payload = jwt.decode(
                 token,
@@ -103,6 +104,7 @@ def create_app(config_name="development"):
     app = Flask(__name__)
     config_class = config_classes.get(config_name, Config)
     app.config.from_object(config_class)
+    init_db(app)
 
     @app.teardown_appcontext
     def close_db(exception):
@@ -114,7 +116,7 @@ def create_app(config_name="development"):
     def hello():
         return jsonify({"message": "Recipe Box API", "recipes": "/recipes"})
 
-    # Import here so the route modules can import shared helpers from app.
+    # Import inside the factory to avoid circular imports with shared helpers.
     from app.routes.auth import auth_bp
     from app.routes.recipes import recipes_bp
 
