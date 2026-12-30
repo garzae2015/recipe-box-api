@@ -6,6 +6,9 @@ from app.services.recipe_service import (
     RecipeConflict,
     create_recipe_for_user,
     delete_recipe_by_id,
+    get_recipe_by_id,
+    get_recipe_owner_by_id,
+    get_recipes_for_user,
     update_recipe_fields,
 )
 
@@ -35,11 +38,18 @@ def list_recipes():
     return jsonify([recipe_to_dict(row) for row in rows])
 
 
+@recipes_bp.get("/mine/")
+@token_required
+def list_my_recipes():
+    db = get_db()
+    rows = get_recipes_for_user(db, g.user_id)
+    return jsonify([recipe_to_dict(row) for row in rows])
+
+
 @recipes_bp.get("/<int:recipe_id>")
 def get_recipe(recipe_id):
-    row = get_db().execute(
-        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
-    ).fetchone()
+    db = get_db()
+    row = get_recipe_by_id(db, recipe_id)
     if row is None:
         return jsonify({"error": "recipe not found"}), 404
     return jsonify(recipe_to_dict(row))
@@ -85,10 +95,7 @@ def update_recipe(recipe_id):
         return jsonify({"error": "nothing to update"}), 400
 
     db = get_db()
-    existing = db.execute(
-        "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
-    ).fetchone()
-
+    existing = get_recipe_owner_by_id(db, recipe_id)
     if existing is None:
         return jsonify({"error": "recipe not found"}), 404
 
@@ -111,10 +118,7 @@ def update_recipe(recipe_id):
 @token_required
 def delete_recipe(recipe_id):
     db = get_db()
-    existing = db.execute(
-        "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
-    ).fetchone()
-
+    existing = get_recipe_owner_by_id(db, recipe_id)
     if existing is None:
         return jsonify({"error": "recipe not found"}), 404
 

@@ -1,10 +1,14 @@
-import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import jwt
 from flask import Blueprint, current_app, jsonify, request
 
-from app import get_db, hash_password, verify_password
+from app import get_db
+from app.services.auth_service import (
+    UserConflict,
+    authenticate_user,
+    register_user,
+)
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -23,21 +27,15 @@ def register():
         ), 400
 
     db = get_db()
-    password_hash = hash_password(data["password"])
     try:
-        cur = db.execute(
-            "INSERT INTO users (username, email, password_hash) "
-            "VALUES (?, ?, ?)",
-            (data["username"], data["email"], password_hash),
+        user = register_user(
+            db,
+            data["username"],
+            data["email"],
+            data["password"],
         )
-        db.commit()
-    except sqlite3.IntegrityError:
+    except UserConflict:
         return jsonify({"error": "username or email already exists"}), 409
-
-    user = db.execute(
-        "SELECT id, username, email FROM users WHERE id = ?",
-        (cur.lastrowid,),
-    ).fetchone()
 
     return (
         jsonify({
@@ -54,18 +52,12 @@ def login():
     data = request.get_json(silent=True) or {}
     username = data.get("username")
     password = data.get("password")
-
     if not username or not password:
         return jsonify({"error": "Invalid credentials"}), 401
 
     db = get_db()
-    user = db.execute(
-        "SELECT id, username, password_hash, role FROM users "
-        "WHERE username = ?",
-        (username,),
-    ).fetchone()
-
-    if user is None or not verify_password(user["password_hash"], password):
+    user = authenticate_user(db, username, password)
+    if user is None:
         return jsonify({"error": "Invalid credentials"}), 401
 
     payload = {

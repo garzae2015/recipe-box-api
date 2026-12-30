@@ -5,6 +5,25 @@ class RecipeConflict(Exception):
     """Raised when a recipe violates a database uniqueness constraint."""
 
 
+def get_recipe_by_id(db, recipe_id):
+    return db.execute(
+        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+
+
+def get_recipe_owner_by_id(db, recipe_id):
+    return db.execute(
+        "SELECT owner_id FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+
+
+def get_recipes_for_user(db, user_id):
+    return db.execute(
+        "SELECT * FROM recipes WHERE owner_id = ? ORDER BY id",
+        (user_id,),
+    ).fetchall()
+
+
 def create_recipe_for_user(db, user_id, recipe_data):
     try:
         cur = db.execute(
@@ -41,7 +60,8 @@ def update_recipe_fields(db, recipe_id, fields_sql, values):
     return db.execute(
         "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
     ).fetchone()
-    
+
+
 def delete_recipe_by_id(db, recipe_id):
     db.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
     db.commit()
