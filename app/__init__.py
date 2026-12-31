@@ -8,6 +8,7 @@ from flask import Flask, current_app, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.db import init_db
+from app.extensions import db
 
 load_dotenv()
 
@@ -20,6 +21,7 @@ class Config:
     DEBUG = False
     DATABASE = os.getenv("DATABASE", "recipes.db")
     JWT_SECRET = JWT_SECRET
+    SQLALCHEMY_DATABASE_URI = "sqlite:///instance/recipes.db"
 
 
 class DevelopmentConfig(Config):
@@ -29,7 +31,7 @@ class DevelopmentConfig(Config):
 class TestingConfig(Config):
     DEBUG = False
     DATABASE = "recipes_test.db"
-
+    SQLALCHEMY_DATABASE_URI = "sqlite:///instance/recipes_test.db"
 
 class ProductionConfig(Config):
     DEBUG = False
@@ -105,7 +107,8 @@ def create_app(config_name="development"):
     app = Flask(__name__)
     config_class = config_classes.get(config_name, Config)
     app.config.from_object(config_class)
-    init_db(app)
+    db.init_app(app)
+    return app
 
     @app.teardown_appcontext
     def close_db(exception):
