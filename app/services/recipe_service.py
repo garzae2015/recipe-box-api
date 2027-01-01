@@ -1,14 +1,14 @@
 import sqlite3
 
+from app.models import Recipe
+
 
 class RecipeConflict(Exception):
     """Raised when a recipe violates a database uniqueness constraint."""
 
 
 def get_recipe_by_id(db, recipe_id):
-    return db.execute(
-        "SELECT * FROM recipes WHERE id = ?", (recipe_id,)
-    ).fetchone()
+    return Recipe.query.filter_by(id=recipe_id).first()
 
 
 def get_recipe_owner_by_id(db, recipe_id):

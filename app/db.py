@@ -1,6 +1,8 @@
 import os
 import sqlite3
 
+from app.models import Recipe
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS recipes (
@@ -29,9 +31,7 @@ def get_db_connection(app):
 
 
 def fetch_all_recipes(db):
-    return db.execute(
-        "SELECT * FROM recipes ORDER BY id"
-    ).fetchall()
+    return Recipe.query.order_by(Recipe.id).all()
 
 
 def init_db(app):
