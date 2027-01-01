@@ -19,9 +19,9 @@ if not JWT_SECRET:
 
 class Config:
     DEBUG = False
-    DATABASE = os.getenv("DATABASE", "recipes.db")
+    DATABASE = os.getenv("DATABASE", "instance/recipes.db")
+    SQLALCHEMY_DATABASE_URI = "sqlite:///recipes.db"
     JWT_SECRET = JWT_SECRET
-    SQLALCHEMY_DATABASE_URI = "sqlite:///instance/recipes.db"
 
 
 class DevelopmentConfig(Config):
@@ -30,8 +30,9 @@ class DevelopmentConfig(Config):
 
 class TestingConfig(Config):
     DEBUG = False
-    DATABASE = "recipes_test.db"
-    SQLALCHEMY_DATABASE_URI = "sqlite:///instance/recipes_test.db"
+    DATABASE = "instance/recipes_test.db"
+    SQLALCHEMY_DATABASE_URI = "sqlite:///recipes_test.db"
+
 
 class ProductionConfig(Config):
     DEBUG = False
@@ -108,7 +109,7 @@ def create_app(config_name="development"):
     config_class = config_classes.get(config_name, Config)
     app.config.from_object(config_class)
     db.init_app(app)
-    return app
+    init_db(app)
 
     @app.teardown_appcontext
     def close_db(exception):
@@ -126,5 +127,4 @@ def create_app(config_name="development"):
 
     app.register_blueprint(auth_bp, url_prefix="")
     app.register_blueprint(recipes_bp, url_prefix="/recipes")
-
     return app

@@ -1,3 +1,4 @@
+import os
 import sqlite3
 
 
@@ -22,7 +23,9 @@ CREATE TABLE IF NOT EXISTS users (
 
 
 def get_db_connection(app):
-    return sqlite3.connect(app.config["DATABASE"])
+    db_path = app.config["DATABASE"]
+    os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
+    return sqlite3.connect(db_path)
 
 
 def fetch_all_recipes(db):
