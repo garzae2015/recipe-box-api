@@ -8,7 +8,7 @@ from flask import Flask, current_app, g, jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.db import init_db
-from app.extensions import db
+from app.extensions import db, migrate
 
 load_dotenv()
 
@@ -108,7 +108,9 @@ def create_app(config_name="development"):
     app = Flask(__name__)
     config_class = config_classes.get(config_name, Config)
     app.config.from_object(config_class)
+
     db.init_app(app)
+    migrate.init_app(app, db)
     init_db(app)
 
     @app.teardown_appcontext
